@@ -6,12 +6,15 @@
   termie revoke NAME         unpair a phone
   termie install             copy this script to ~/.local/bin/termie
   termie claim TOKEN         (run by sshd for the phone during pairing; not for people)
+  termie gateway [SESSION]   (run by the app over SSH while it's connected; not for people)
 
 Python 3 standard library only, plus the qrencode binary. Nothing listens on the network:
 the phone reaches this computer through its ordinary SSH server on the tailnet.
 """
 import base64, contextlib, datetime, getpass, hashlib, ipaddress, json, os, platform
-import re, secrets, shutil, socket, struct, subprocess, sys, tempfile, time
+import re, secrets, shlex, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlencode
 try:
@@ -19,7 +22,7 @@ try:
 except ImportError:   # Windows: no tmux, no POSIX shell for the phone to drive
     sys.exit('termie runs on macOS and Linux. On Windows, run it inside WSL (Ubuntu), with Tailscale and OpenSSH installed there too.')
 
-VERSION = '1'
+VERSION = '1'   # the pairing code's format, which the app checks: not the gateway's (PROTOCOL)
 PAIR_SECONDS = int(os.environ.get('TERMIE_PAIR_SECONDS', '600'))
 TAILNET = '100.64.0.0/10,fd7a:115c:a1e0::/48'   # where a phone on the tailnet connects from
 TAILNET_V4 = ipaddress.ip_network('100.64.0.0/10')
@@ -211,6 +214,252 @@ def phones():
                 out.append((parts[-1][len(PHONE_TAG):], fingerprint(ed25519_blob(parts[i + 1]))))
     return out
 
+# ---------- gateway: the app's one channel to this computer, for as long as it's connected ----------
+#
+# The app starts `termie gateway SESSION` over its SSH connection and talks to it on stdin/stdout. Nothing listens on the
+# network and nothing outlives the connection. Each frame is a JSON line, then `n` raw bytes when the line has an `n`.
+# The protocol speaks of panes and windows, never of tmux: a backend does the multiplexer's part, so another can join.
+#
+#   gateway → app   {"t":"hello","v":1,"mux":"tmux"|null}
+#                   {"t":"re","id":N,"ok":bool}+body       the answer to request N (an error's text as the body);
+#                                                           a pane or window action's also has the layout after it
+#                   {"t":"layout","windows":[…],"panes":[…]}   whenever they change
+#                   {"t":"out","pane":"%3"}+bytes            a watched pane's output, as the program wrote it
+#                   {"t":"bye"}
+#   app → gateway   {"op":"run","id":N}+script               runs it here; the answer is its stdout
+#                   {"op":"show"|"closePane"|"watch"|"unwatch","id":N,"pane":"%3"}
+#                   {"op":"newPane"|"newWindow","id":N}   {"op":"selectWindow"|"closeWindow","id":N,"window":2}
+#                   a watch answers with the pane's screen as bytes to draw (head: cols, rows), then its output follows
+
+PROTOCOL = 1
+PANE_ID = re.compile(r'^%\d{1,9}$')
+SESSION_NAME = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+MAX_BODY = 4 << 20
+
+class Wire:
+    def __init__(self, out): self.out, self.lock, self.open = out, threading.Lock(), True
+    def send(self, head, body=b''):
+        if body: head = dict(head, n=len(body))
+        data = json.dumps(head, separators=(',', ':'), ensure_ascii=False).encode() + b'\n' + body
+        with self.lock:
+            if not self.open: return
+            try: self.out.write(data); self.out.flush()
+            except (OSError, ValueError): self.open = False
+
+def frames(inp):
+    """(head, body) pairs until the input closes, or until it stops making sense."""
+    while True:
+        line = inp.readline()
+        if not line: return
+        try: head = json.loads(line)
+        except ValueError: continue
+        if not isinstance(head, dict): continue
+        n = head.get('n', 0)
+        if not isinstance(n, int) or not 0 <= n <= MAX_BODY: return   # can't tell where the next frame starts
+        body = inp.read(n) if n else b''
+        if len(body) < n: return
+        yield head, body
+
+def unescape(b):
+    """tmux control mode writes output with control characters and backslashes as \\ooo."""
+    if b'\\' not in b: return b
+    out, i, n = bytearray(), 0, len(b)
+    while i < n:
+        if b[i] == 0x5C and i + 4 <= n and all(0x30 <= c <= 0x37 for c in b[i + 1:i + 4]):
+            out.append(int(b[i + 1:i + 4], 8) & 0xFF); i += 4
+        else:
+            out.append(b[i]); i += 1
+    return bytes(out)
+
+class TmuxBackend:
+    """One session through a tmux control-mode client: commands answer in order, and notifications say what changed.
+    A control client has no size of its own, so attaching it doesn't resize anything."""
+    name = 'tmux'
+    LAYOUT = (b'%layout-change', b'%window-add', b'%window-close', b'%unlinked-window-close', b'%window-renamed',
+              b'%session-window-changed', b'%window-pane-changed', b'%pane-mode-changed')
+
+    def __init__(self, session, send):
+        self.session, self.send = session, send
+        self.lock, self.waiting, self.watched = threading.Lock(), deque(), set()
+        self.dirty, self.stopped, self.last = threading.Event(), threading.Event(), None
+        self.proc = None
+
+    def start(self):
+        for _ in range(75):   # the app's own terminal creates the session; give it a moment
+            if subprocess.run(['tmux', 'has-session', '-t', '=' + self.session], capture_output=True).returncode == 0: break
+            if self.stopped.wait(0.2): return
+        else:
+            return
+        self.proc = subprocess.Popen(['tmux', '-u', '-C', 'attach', '-t', '=' + self.session],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.dirty.set()   # the first layout at once
+        threading.Thread(target=self.read, daemon=True).start()
+        threading.Thread(target=self.layouts, daemon=True).start()
+
+    def stop(self):
+        self.stopped.set(); self.dirty.set()
+        if self.proc:
+            with contextlib.suppress(OSError): self.proc.stdin.close()   # a control client leaves when its input ends
+            with contextlib.suppress(subprocess.TimeoutExpired): self.proc.wait(2)
+            if self.proc.poll() is None: self.proc.terminate()
+
+    def command(self, line, then=None, timeout=10):
+        """Runs one tmux command line. With `then`, it's called with the answer on the reading thread, before any
+        output that follows the command; without, this waits and returns (ok, output)."""
+        assert '\n' not in line
+        done, slot = threading.Event(), {}
+        def finish(ok, out):
+            slot['r'] = (ok, out)
+            if then: then(ok, out)
+            done.set()
+        with self.lock:
+            if not self.proc or self.proc.poll() is not None: return False, b'no tmux session'
+            self.waiting.append(finish)
+            try: self.proc.stdin.write(line.encode() + b'\n'); self.proc.stdin.flush()
+            except OSError: self.waiting.pop(); return False, b'tmux went away'
+        if then: return None
+        return slot['r'] if done.wait(timeout) else (False, b'tmux took too long')
+
+    def read(self):
+        block = None   # (number, ours, lines) while inside %begin … %end
+        for line in self.proc.stdout:
+            if block:
+                p = line.split()
+                if p[:1] in ([b'%end'], [b'%error']) and len(p) >= 3 and p[2] == block[0]:
+                    if block[1] and self.waiting:
+                        with self.lock: finish = self.waiting.popleft()
+                        finish(p[0] == b'%end', b''.join(block[2]))
+                    block = None
+                else:
+                    block[2].append(line)
+            elif line.startswith(b'%begin '):
+                p = line.split()
+                block = (p[2] if len(p) > 2 else b'', len(p) > 3 and p[3] == b'1', [])
+            elif line.startswith(b'%output '):
+                _, pane, data = (line.rstrip(b'\n').split(b' ', 2) + [b''])[:3]
+                pane = pane.decode()
+                if pane in self.watched: self.send({'t': 'out', 'pane': pane}, unescape(data))
+            elif line.startswith(self.LAYOUT):
+                self.dirty.set()
+            elif line.startswith(b'%exit'):
+                break
+        with self.lock: waiting, self.waiting = list(self.waiting), deque()
+        for finish in waiting: finish(False, b'tmux went away')
+        self.stopped.set(); self.dirty.set()
+
+    def layout(self):
+        s = shlex.quote('=' + self.session)
+        ok, w = self.command(f"list-windows -t {s} -F '#{{window_index}}\t#{{window_active}}\t#{{window_panes}}\t#{{window_zoomed_flag}}\t#{{window_name}}'")
+        ok2, p = self.command(f"list-panes -t {shlex.quote('=' + self.session + ':')} -F "
+                              "'#{pane_id}\t#{pane_index}\t#{pane_active}\t#{pane_width}\t#{pane_height}\t#{pane_current_command}\t#{pane_current_path}'")
+        if not (ok and ok2): return None
+        windows = [dict(index=int(f[0]), active=f[1] == '1', panes=int(f[2]), zoomed=f[3] == '1', name=f[4])
+                   for f in (l.split('\t', 4) for l in w.decode(errors='replace').splitlines()) if len(f) == 5 and f[0].isdigit() and f[2].isdigit()]
+        panes = [dict(id=f[0], index=int(f[1]), active=f[2] == '1', cols=int(f[3]), rows=int(f[4]), command=f[5], path=f[6])
+                 for f in (l.split('\t', 6) for l in p.decode(errors='replace').splitlines())
+                 if len(f) == 7 and PANE_ID.match(f[0]) and f[1].isdigit() and f[3].isdigit() and f[4].isdigit()]
+        return {'windows': windows, 'panes': sorted(panes, key=lambda x: x['index'])}
+
+    def layouts(self):
+        """Sends the layout when tmux says it changed, and checks every 2 s anyway: what runs in a pane, and where,
+        change without a notification."""
+        while not self.stopped.is_set():
+            if self.dirty.wait(2): time.sleep(0.03)   # a split is several notifications: one layout for them all
+            self.dirty.clear()
+            if self.stopped.is_set(): return
+            now = self.layout()
+            if now is not None and now != self.last:
+                self.last = now; self.send(dict(t='layout', **now))
+
+    # what the app can ask for
+
+    def show(self, pane):
+        """The pane, zoomed to fill the phone when its window has company (selecting a pane unzooms the window)."""
+        ok, out = self.command(f'select-pane -t {pane}')
+        if not ok: return ok, out
+        w = shlex.quote('=' + self.session + ':')
+        ok, out = self.command(f"display -p -t {w} '#{{window_panes}} #{{window_zoomed_flag}}'")
+        if ok and out.split()[:1] != [b'1'] and out.split()[1:2] != [b'1']: ok, out = self.command(f'resize-pane -Z -t {w}')
+        self.dirty.set(); return ok, out
+
+    def new_pane(self):
+        w = shlex.quote('=' + self.session + ':')
+        ok, out = self.command(f"split-window -h -t {w} -c '#{{pane_current_path}}'")
+        if ok: ok, out = self.command(f'resize-pane -Z -t {w}')
+        self.dirty.set(); return ok, out
+
+    def close_pane(self, pane): r = self.command(f'kill-pane -t {pane}'); self.dirty.set(); return r
+    def select_window(self, i): r = self.command(f"select-window -t {shlex.quote(f'={self.session}:{i}')}"); self.dirty.set(); return r
+    def new_window(self): r = self.command(f"new-window -t {shlex.quote('=' + self.session + ':')}"); self.dirty.set(); return r
+    def close_window(self, i): r = self.command(f"kill-window -t {shlex.quote(f'={self.session}:{i}')}"); self.dirty.set(); return r
+
+    def watch(self, pane, reply):
+        """Its screen now, then its output, from the one ordered stream: output tmux sends before the screen is in the
+        screen (the app ignores output for a pane until the screen arrives), and output after it follows it."""
+        self.watched.add(pane)
+        where = {}
+        def cursor(ok, out): where['at'] = out if ok else b''
+        def screen(ok, out):
+            try: x, y, cols, rows = (int(v) for v in where.get('at', b'').split())
+            except ValueError: ok, out = False, b'odd answer from tmux'
+            if not ok: self.watched.discard(pane); reply(False, out); return
+            lines = out.rstrip(b'\n').split(b'\n')
+            draw = b'\x1b[H\x1b[2J\x1b[0m' + b'\r\n'.join(l + b'\x1b[0m' for l in lines) + f'\x1b[{y + 1};{x + 1}H'.encode()
+            reply(True, draw, cols=cols, rows=rows)
+        # one command per line: tmux answers each command of a `a ; b` line separately
+        if (self.command(f"display -p -t {pane} '#{{cursor_x}} #{{cursor_y}} #{{pane_width}} #{{pane_height}}'", cursor) is not None
+                or self.command(f'capture-pane -p -e -t {pane}', screen) is not None):
+            self.watched.discard(pane); reply(False, b'no tmux session')
+
+    def unwatch(self, pane): self.watched.discard(pane); return True, b''
+
+def run_script(script):
+    env = dict(os.environ, PATH=os.environ.get('PATH', '/usr/bin:/bin') + ':/opt/homebrew/bin:/usr/local/bin')
+    try:
+        r = subprocess.run(['/bin/sh', '-c', script], capture_output=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
+        return True, r.stdout
+    except subprocess.TimeoutExpired:
+        return False, b'took longer than a minute'
+
+def gateway(session=None):
+    if session is not None and not SESSION_NAME.match(session): fail('session names are letters, digits, _ and -')
+    wire = Wire(sys.stdout.buffer)
+    mux = TmuxBackend(session, wire.send) if session and shutil.which('tmux') else None
+    wire.send({'t': 'hello', 'v': PROTOCOL, 'mux': mux.name if mux else None})
+    if mux: threading.Thread(target=mux.start, daemon=True).start()
+    pool = ThreadPoolExecutor(8)
+
+    def answer(rid, ok, out=b'', **extra): wire.send(dict(t='re', id=rid, ok=bool(ok), **extra), out or b'')
+    def handle(head, body):
+        rid, op, pane, window = head.get('id'), head.get('op'), head.get('pane'), head.get('window')
+        if not isinstance(rid, int): return
+        if op == 'run': return answer(rid, *run_script(body.decode(errors='replace')))
+        if not mux: return answer(rid, False, b'no multiplexer here')
+        if op in ('show', 'closePane', 'watch', 'unwatch') and not (isinstance(pane, str) and PANE_ID.match(pane)):
+            return answer(rid, False, b'not a pane')
+        if op in ('selectWindow', 'closeWindow') and not (isinstance(window, int) and 0 <= window < 100000):
+            return answer(rid, False, b'not a window')
+        if op == 'watch': return mux.watch(pane, lambda ok, out, **extra: answer(rid, ok, out, **extra))
+        act = {'show': lambda: mux.show(pane), 'closePane': lambda: mux.close_pane(pane), 'unwatch': lambda: mux.unwatch(pane),
+               'newPane': mux.new_pane, 'newWindow': mux.new_window,
+               'selectWindow': lambda: mux.select_window(window), 'closeWindow': lambda: mux.close_window(window)}.get(op)
+        if not act: return answer(rid, False, b'unknown request')
+        ok, out = act()
+        after = mux.layout() if op != 'unwatch' else None   # the panes and windows as they are now, with the answer
+        if after: mux.last = after
+        answer(rid, ok, out, **(after or {}))
+
+    def safely(head, body):
+        try: handle(head, body)
+        except Exception as e: answer(head.get('id'), False, str(e).encode()) if isinstance(head.get('id'), int) else None
+
+    for head, body in frames(sys.stdin.buffer):
+        pool.submit(safely, head, body)
+    pool.shutdown(wait=True)   # what was asked still gets its answer, before the bye
+    if mux: mux.stop()
+    wire.send({'t': 'bye'})
+    return 0
+
 # ---------- commands ----------
 def install(quiet=False):
     INSTALLED.parent.mkdir(parents=True, exist_ok=True)
@@ -351,6 +600,7 @@ def main(argv):
         if cmd == 'devices' and not rest: return devices()
         if cmd == 'revoke' and len(rest) == 1: return revoke(rest[0])
         if cmd == 'install' and not rest: return install() or 0
+        if cmd == 'gateway' and len(rest) <= 1: return gateway(rest[0] if rest else None)
         print(__doc__.strip()); return 0 if cmd in ('help', '-h', '--help') else 2
     except Fail as e:
         print(f'\n  {paint("31", "×")} {e}', file=sys.stderr)
