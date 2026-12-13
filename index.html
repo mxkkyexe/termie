@@ -13,15 +13,15 @@
 <style>
   :root { --bg: #000; --fg: #f2f2f2; --fg2: #a6a6a6; --fg3: #5c5c5c; --line: #3a3a3a; --mint: #5fb88f; color-scheme: dark; }
   * { box-sizing: border-box; margin: 0; }
-  html, body { height: 100%; background: var(--bg); }
-  body { color: var(--fg); font: 15px/1.5 "JetBrains Mono", ui-monospace, Menlo, monospace; -webkit-font-smoothing: antialiased;
-         display: grid; place-items: center; padding: 24px 16px; }
+  html { background: var(--bg); scroll-behavior: smooth; }
+  body { color: var(--fg); font: 15px/1.5 "JetBrains Mono", ui-monospace, Menlo, monospace; -webkit-font-smoothing: antialiased; }
+  .hero { min-height: 100svh; display: grid; place-items: center; padding: 24px 16px; }
   main { width: 100%; max-width: 560px; display: flex; flex-direction: column; align-items: center; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   /* the cube: grab it and spin it; let go and it coasts, then settles and carries on tipping */
   #cube { width: 220px; height: 220px; touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
   #cube.held { cursor: grabbing; }
-  .lede { color: var(--fg2); margin: 18px 0 40px; text-align: center; }
+  .lede { color: var(--fg); font-size: clamp(17px, 2vw, 22px); margin: 18px 0 40px; text-align: center; }
   /* the white block slides from one option to the other; the words change colour as it passes under them */
   .tabs { align-self: stretch; display: flex; margin-bottom: 14px; position: relative; border: 1px solid var(--line); }
   .tabs .thumb { position: absolute; inset: -1px auto -1px -1px; width: calc(50% + 1px); background: var(--fg); }
@@ -54,7 +54,7 @@
   .needs li span { color: var(--fg3); }
   .needs li[hidden] { display: none; }
   @media (max-width: 560px) {
-    body { place-items: start center; padding: max(12vh, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+    .hero { place-items: start center; padding: max(12vh, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
     #cube { width: 190px; height: 190px; }
     .lede { margin: 10px 0 34px; }
     .box { flex-direction: column; gap: 14px; }
@@ -63,9 +63,53 @@
     .actions button { flex: 1; min-height: 44px; font-size: 14px; }
     .can-share #share { display: block; }
   }
+  /* ---- the tour: one stage held on screen while the page scrolls under it ---- */
+  .down { margin-top: 32px; color: var(--fg3); font-size: 13px; text-decoration: none; padding: 12px 4px; transition: color 160ms ease; }
+  .down:hover { color: var(--fg); }
+  #tour { position: relative; height: calc(100svh * 11.9); }   /* 1 screen settling, 1.1 a chapter, 1 held at the end */
+  .stage { position: sticky; top: 0; height: 100svh; overflow: clip; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .copy { position: relative; align-self: center; justify-self: end; width: min(420px, 100% - 48px); height: 250px; margin-right: 32px; z-index: 2; }
+  .ch { position: absolute; inset: 0 0 auto 0; opacity: 0; transform: translateY(14px); pointer-events: none;
+        transition: opacity 360ms ease, transform 600ms cubic-bezier(0.23, 1, 0.32, 1); }
+  .ch.on { opacity: 1; transform: none; transition-delay: 140ms; }
+  .ch .no { color: var(--mint); font-size: 13px; margin-bottom: 14px; }
+  .ch h2 { font-size: clamp(24px, 2.5vw, 34px); line-height: 1.2; margin-bottom: 16px; letter-spacing: -0.01em; text-wrap: balance; }
+  .ch p:last-child { color: var(--fg2); font-size: 16px; line-height: 1.6; text-wrap: pretty; }
+  .dev { position: relative; display: grid; place-items: center; overflow: clip; mask-image: linear-gradient(to right, transparent, #000 18%); }
+  .stage.open .dev { overflow: visible; mask-image: none; }   /* while it fills the screen; afterwards a zoom fades out at its column's edge */
+  .copy, .chapters, .pp { transition: opacity 400ms ease; }
+  .stage.intro .copy, .stage.intro .chapters, .stage.intro .pp { opacity: 0; pointer-events: none; }
+  .pin { will-change: transform; }
+  .zoom { transition: transform 900ms cubic-bezier(0.65, 0, 0.35, 1); }
+  .frame { position: relative; height: min(78svh, 760px); aspect-ratio: 393 / 852; border-radius: 13.7% / 6.3%; background: #000; }
+  .frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: var(--bez, 1);
+                  box-shadow: 0 0 0 1px #2a2a2a, 0 0 0 10px #050505, 0 0 0 11px #2a2a2a; }
+  .frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity 360ms ease; }
+  .frame video.on { opacity: 1; }
+  .chapters { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; z-index: 2; background: rgba(0, 0, 0, 0.8); }
+  .chapters button { border: none; color: var(--fg3); padding: 10px 10px; }
+  .chapters button:hover { border: none; color: var(--fg2); }
+  .chapters button[aria-current="step"] { color: var(--fg); }
+  .pp { position: absolute; right: 24px; bottom: 24px; z-index: 2; min-height: 36px; background: rgba(0, 0, 0, 0.8); }
+  footer { text-align: center; padding: 48px 16px max(64px, env(safe-area-inset-bottom)); }
+  footer a { color: var(--fg3); font-size: 13px; text-decoration: none; padding: 12px 4px; transition: color 160ms ease; }
+  footer a:hover { color: var(--fg); }
+  @media (max-width: 819px) {
+    .stage { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+    .dev { grid-row: 1; mask-image: linear-gradient(to bottom, #000 82%, transparent); }
+    .copy { grid-row: 2; justify-self: stretch; align-self: end; width: auto; height: 220px; margin: 0 20px max(16px, env(safe-area-inset-bottom)); }
+    .frame { height: min(56svh, 600px); }
+    .ch .no { margin-bottom: 8px; }
+    .ch h2 { font-size: 21px; margin-bottom: 10px; }
+    .ch p:last-child { font-size: 14px; }
+    .chapters { display: none; }
+    .pp { top: max(12px, env(safe-area-inset-top)); bottom: auto; right: 12px; min-height: 44px; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .ch, .zoom, .frame video { transition: none; } }
 </style>
 </head>
 <body>
+<div class="hero" id="top">
 <main>
   <h1 class="sr">termie</h1>
   <canvas id="cube" role="img" aria-label="The Termie cube. Drag to spin it."></canvas>
@@ -92,7 +136,50 @@
       <li id="wsl" hidden><p>wsl, with tailscale and ssh inside it</p></li>
     </ul>
   </section>
+  <a class="down" href="#tour">see it work ↓</a>
 </main>
+</div>
+<section id="tour" aria-label="what termie does">
+  <div class="stage">
+    <div class="copy">
+      <article class="ch" data-i="0"><p class="no">01 / 09</p><h2>scan once, then it just connects.</h2><p>run the installer on your computer and scan the qr code it shows. termie checks tailscale and ssh for you, then keeps a key of its own.</p></article>
+      <article class="ch" data-i="1"><p class="no">02 / 09</p><h2>every tmux session, and what its agent is doing.</h2><p>see which session claude or codex is working in and which one is waiting on you. switch computers from the top of the list.</p></article>
+      <article class="ch" data-i="2"><p class="no">03 / 09</p><h2>a real terminal, with the keys a phone forgot.</h2><p>ctrl, esc, tab and alt sit above the keyboard. hold ctrl for tmux and shell shortcuts, and the arrows become a pad under your thumb.</p></article>
+      <article class="ch" data-i="3"><p class="no">04 / 09</p><h2>talk to your agent like a chat.</h2><p>start claude, codex or opencode in a pane and termie follows the conversation: each step, each diff, and its questions as buttons.</p></article>
+      <article class="ch" data-i="4"><p class="no">05 / 09</p><h2>swipe between panes.</h2><p>the counter shows where you are and marks the side where an agent waits. drag past the last pane to open a new one, or tap the counter to see them all.</p></article>
+      <article class="ch" data-i="5"><p class="no">06 / 09</p><h2>the files behind the prompt.</h2><p>browse the folder you are in, copy and paste, show hidden files and read one without leaving the session.</p></article>
+      <article class="ch" data-i="6"><p class="no">07 / 09</p><h2>twelve themes, four fonts.</h2><p>a new look spreads out from your finger. jetbrains mono, azeret mono, monocraft and openmono come built in.</p></article>
+      <article class="ch" data-i="7"><p class="no">08 / 09</p><h2>locked behind face id.</h2><p>turn the lock on and termie asks for your face every time it opens.</p></article>
+      <article class="ch" data-i="8"><p class="no">09 / 09</p><h2>signal drops. your session does not.</h2><p>the cube turns red while termie keeps trying. tmux kept everything running, so you land right where you were.</p></article>
+    </div>
+    <div class="dev">
+      <div class="pin"><div class="zoom"><div class="frame">
+          <video muted playsinline loop preload="none" poster="media/pair.jpg" data-src="media/pair.mp4" data-zoom='[{"at":9.43,"x":197,"y":464,"k":1.6},{"at":11.68},{"at":17.2,"x":196,"y":314,"k":2.2},{"at":19.8}]' aria-label="termie: pair"></video>
+          <video muted playsinline loop preload="none" poster="media/sessions.jpg" data-src="media/sessions.mp4" data-zoom='[{"at":0.3,"x":197,"y":428,"k":1.6},{"at":2.6}]' aria-label="termie: sessions"></video>
+          <video muted playsinline loop preload="none" poster="media/terminal.jpg" data-src="media/terminal.mp4" data-zoom='[{"at":5.15,"x":197,"y":428,"k":1.7},{"at":8.24}]' aria-label="termie: terminal"></video>
+          <video muted playsinline loop preload="none" poster="media/chat.jpg" data-src="media/chat.mp4" data-zoom='[{"at":14.91,"x":206,"y":327,"k":1.8},{"at":17.31},{"at":18.42,"x":197,"y":279,"k":1.6},{"at":22.33}]' aria-label="termie: chat"></video>
+          <video muted playsinline loop preload="none" poster="media/panes.jpg" data-src="media/panes.mp4" data-zoom='[{"at":0.6,"x":360,"y":76,"k":2.4},{"at":3.81}]' aria-label="termie: panes"></video>
+          <video muted playsinline loop preload="none" poster="media/files.jpg" data-src="media/files.mp4" data-zoom='[{"at":6.9,"x":197,"y":453,"k":1.6},{"at":8.61}]' aria-label="termie: files"></video>
+          <video muted playsinline loop preload="none" poster="media/themes.jpg" data-src="media/themes.mp4" data-zoom='[]' aria-label="termie: themes"></video>
+          <video muted playsinline loop preload="none" poster="media/lock.jpg" data-src="media/lock.mp4" data-zoom='[{"at":0.2,"x":196,"y":354,"k":2},{"at":7.38}]' aria-label="termie: lock"></video>
+          <video muted playsinline loop preload="none" poster="media/reconnect.jpg" data-src="media/reconnect.mp4" data-zoom='[{"at":1.5,"x":196,"y":403,"k":2.2},{"at":7.3}]' aria-label="termie: reconnect"></video>
+      </div></div></div>
+    </div>
+    <button type="button" class="pp" aria-pressed="false">pause</button>
+    <nav class="chapters" aria-label="chapters">
+      <button type="button" data-i="0">pair</button>
+      <button type="button" data-i="1">sessions</button>
+      <button type="button" data-i="2">terminal</button>
+      <button type="button" data-i="3">chat</button>
+      <button type="button" data-i="4">panes</button>
+      <button type="button" data-i="5">files</button>
+      <button type="button" data-i="6">themes</button>
+      <button type="button" data-i="7">lock</button>
+      <button type="button" data-i="8">reconnect</button>
+    </nav>
+  </div>
+</section>
+<footer><a href="#top">install termie ↑</a></footer>
 <script>
 // ---- the app's cube: seen isometrically, tipping like a die (up, left, down, right), resting 2 s after each ----
 const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
@@ -280,6 +367,52 @@ btn.addEventListener("click", async () => {
   btn.textContent = "copied"; btn.classList.add("done");
   clearTimeout(undo); undo = setTimeout(() => { btn.textContent = "copy"; btn.classList.remove("done"); }, 1600);
 });
+
+// ---- the tour: the phone settles out of the screen into its column, then each chapter plays its clip and zooms where it matters ----
+const tour = document.getElementById("tour"), stage = tour.querySelector(".stage"), dev = tour.querySelector(".dev"), pin = tour.querySelector(".pin"),
+      zoom = tour.querySelector(".zoom"), screen = tour.querySelector(".frame"), pp = tour.querySelector(".pp"),
+      chs = [...tour.querySelectorAll(".ch")], vids = [...tour.querySelectorAll("video")], dots = [...tour.querySelectorAll(".chapters button")];
+const INTRO = 1, PER = 1.1;   // in screens of scrolling, as #tour's height counts them
+const smooth = x => x * x * (3 - 2 * x);
+let at = -1, held = still.matches, zoomed = "";   // reduced motion: nothing plays until asked
+pp.textContent = held ? "play" : "pause"; pp.setAttribute("aria-pressed", String(held));
+vids.forEach(v => v.zoom = JSON.parse(v.dataset.zoom));   // when each clip zooms: seconds in, centre in phone points (393 × 852), scale
+function load(v) { if (v && !v.getAttribute("src")) v.src = v.dataset.src; }
+function show(i) {
+  if (i === at) return;
+  if (at >= 0) vids[at].pause();
+  at = i;
+  chs.forEach((c, j) => c.classList.toggle("on", j === i));
+  vids.forEach((v, j) => v.classList.toggle("on", j === i));
+  dots.forEach((d, j) => d.setAttribute("aria-current", j === i ? "step" : "false"));
+  [i, i + 1, i - 1].forEach(j => load(vids[j]));   // this clip and its neighbours, never all nine
+  vids[i].currentTime = 0;
+}
+function tick() {
+  const vh = stage.offsetHeight, top = tour.getBoundingClientRect().top, y = -top / vh;
+  const p = still.matches ? 1 : Math.min(1, Math.max(0, y / INTRO)), e = smooth(p);
+  // settling: from the screen filling the viewport to the phone in its column
+  const sr = stage.getBoundingClientRect(), dr = dev.getBoundingClientRect();
+  const s0 = vh * 1.04 / screen.offsetHeight, dx = sr.width / 2 - (dr.left - sr.left + dr.width / 2), dy = sr.height / 2 - (dr.top - sr.top + dr.height / 2);
+  pin.style.transform = p >= 1 ? "" : `translate(${dx * (1 - e)}px, ${dy * (1 - e)}px) scale(${s0 + (1 - s0) * e})`;
+  screen.style.setProperty("--bez", e);
+  stage.classList.toggle("open", p < 1);
+  stage.classList.toggle("intro", p < 0.85);
+  show(Math.min(chs.length - 1, Math.max(0, Math.floor((y - INTRO) / PER))));
+  const v = vids[at], inView = top < vh && top + tour.offsetHeight > 0;
+  if (p >= 0.85 && inView && !held) { if (v.paused) v.play().catch(() => {}); }
+  else if (!v.paused) v.pause();
+  // the zoom: the clip's last mark at this moment, its point brought to the middle
+  let m = null;
+  if (p >= 1 && !still.matches) for (const z of v.zoom) if (z.at <= v.currentTime) m = z.x ? z : null;
+  const b = screen.offsetWidth / 393;
+  const want = m ? `translate(${-(m.x - 196.5) * b * m.k}px, ${-(m.y - 426) * b * m.k}px) scale(${m.k})` : "";
+  if (want !== zoomed) zoom.style.transform = zoomed = want;
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+dots.forEach(d => d.addEventListener("click", () => scrollTo({ top: tour.offsetTop + (INTRO + +d.dataset.i * PER + 0.3) * stage.offsetHeight })));
+pp.addEventListener("click", () => { held = !held; pp.textContent = held ? "play" : "pause"; pp.setAttribute("aria-pressed", String(held)); });
 </script>
 </body>
 </html>
