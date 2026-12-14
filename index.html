@@ -108,7 +108,8 @@
   .chapters button { border: none; color: var(--fg3); padding: 10px 10px; }
   .chapters button:hover { border: none; color: var(--fg2); }
   .chapters button[aria-current="step"] { color: var(--fg); }
-  .pp { position: absolute; right: 24px; bottom: 24px; z-index: 2; min-height: 36px; background: rgba(0, 0, 0, 0.8); }
+  .pp { position: absolute; right: 24px; bottom: 24px; z-index: 2; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; background: rgba(0, 0, 0, 0.8); }
+  .pp svg { width: 12px; height: 12px; fill: currentColor; }
   footer { text-align: center; padding: 48px 16px max(64px, env(safe-area-inset-bottom)); }
   footer a { display: inline-block; color: var(--fg3); font-size: 13px; text-decoration: none; padding: 14px 8px; transition: color 160ms ease; }
   footer a:hover { color: var(--fg); }
@@ -121,7 +122,7 @@
     .ch h2 { font-size: 21px; margin-bottom: 10px; }
     .ch p:last-child { font-size: 14px; }
     .chapters { display: none; }
-    .pp { top: max(12px, env(safe-area-inset-top)); bottom: auto; right: 12px; min-height: 44px; }
+    .pp { top: max(12px, env(safe-area-inset-top)); bottom: auto; right: 12px; width: 44px; height: 44px; }
   }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .ch, .zoom, .frame video { transition: none; } }
 </style>
@@ -184,7 +185,7 @@
           <video muted playsinline loop preload="none" data-poster="media/reconnect.jpg?v=3" data-src="media/reconnect.mp4?v=3" data-zoom='[{"at":1.5,"x":196,"y":403,"k":2.2},{"at":7.3}]' aria-label="termie: reconnect"></video>
       </div></div></div>
     </div>
-    <button type="button" class="pp" aria-pressed="false">pause</button>
+    <button type="button" class="pp" aria-pressed="false" aria-label="Pause"></button>
     <nav class="chapters" aria-label="chapters">
       <button type="button" data-i="0">pair</button>
       <button type="button" data-i="1">sessions</button>
@@ -394,7 +395,10 @@ const tour = document.getElementById("tour"), stage = tour.querySelector(".stage
 const INTRO = 1, PER = 1.1;   // in screens of scrolling, as #tour's height counts them
 const smooth = x => x * x * (3 - 2 * x);
 let at = -1, held = still.matches, zoomed = "";   // reduced motion: nothing plays until asked
-pp.textContent = held ? "play" : "pause"; pp.setAttribute("aria-pressed", String(held));
+const ICONS = { pause: '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1" width="3" height="10"/><rect x="7" y="1" width="3" height="10"/></svg>',
+                play: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1l8 5-8 5z"/></svg>' };
+function ppShow() { pp.innerHTML = ICONS[held ? "play" : "pause"]; pp.setAttribute("aria-label", held ? "Play" : "Pause"); pp.setAttribute("aria-pressed", String(held)); }
+ppShow();
 vids.forEach(v => v.zoom = JSON.parse(v.dataset.zoom));   // when each clip zooms: seconds in, centre in phone points (393 × 852), scale
 function load(v) { if (v && !v.getAttribute("src")) { v.poster = v.dataset.poster; v.src = v.dataset.src; } }
 function show(i) {
@@ -432,7 +436,7 @@ function tick() {
 }
 requestAnimationFrame(tick);
 dots.forEach(d => d.addEventListener("click", () => scrollTo({ top: tour.offsetTop + (INTRO + +d.dataset.i * PER + 0.3) * stage.offsetHeight })));
-pp.addEventListener("click", () => { held = !held; pp.textContent = held ? "play" : "pause"; pp.setAttribute("aria-pressed", String(held)); });
+pp.addEventListener("click", () => { held = !held; ppShow(); });
 </script>
 </body>
 </html>
