@@ -136,7 +136,8 @@
   html { overscroll-behavior-y: none; }
   body { position: relative; }
   /* the gap the band opens below the page: as tall as the stretch, and the only place the mark can show */
-  .pull-room { position: absolute; left: 0; right: 0; top: 100%; height: 0; overflow: hidden; display: grid; place-items: center; pointer-events: none; }
+  .pull-room { position: absolute; left: 0; right: 0; top: 100%; height: 0; overflow: hidden; display: grid; place-items: center; pointer-events: none;
+               background: radial-gradient(120% 90% at 50% 100%, rgb(95 184 143 / calc(var(--t, 0) * 0.16)), transparent 70%); }   /* the tension, glowing up from the bottom edge */
   .pull { display: grid; justify-items: center; gap: 8px; color: var(--fg3); font-size: 12px; opacity: 0; transition: color 200ms ease; }
   .pull svg { width: 32px; height: 32px; overflow: visible; }
   .pull circle { fill: none; stroke-width: 1.5; }
@@ -144,6 +145,7 @@
   .pull .fill { stroke: currentColor; stroke-dasharray: 88; transform: rotate(-90deg); transform-origin: 16px 16px; }
   .pull .arrow { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; transition: transform 260ms cubic-bezier(.2, .8, .2, 1); }
   .pull.armed { color: var(--fg); }
+  .pull.armed .fill { stroke: var(--mint); }
   .pull.armed .arrow { transform: translateY(-2px); }
 </style>
 </head>
@@ -469,44 +471,38 @@ requestAnimationFrame(tick);
 dots.forEach(d => d.addEventListener("click", () => scrollTo({ top: tour.offsetTop + (INTRO + +d.dataset.i * PER + 0.3) * stage.offsetHeight })));
 pp.addEventListener("click", () => { held = !held; ppShow(); });
 
-// ---- the band at the bottom: pull past the end and the page stretches, stiffer the further it goes; let go past the
-// mark and it springs back while the page glides to the top; short of the mark it just springs back ----
+// ---- the band at the bottom: pull past the end and the page lifts and sinks back, stiffer the further it goes, a
+// mint glow rising under it with the tension; let go past the mark and it snaps back while the page glides to the top.
+// Inside its own block with only const functions: a function declaration here would replace the cube's draw() ----
 {
-  const body = document.body, pull = document.querySelector(".pull"), room = document.querySelector(".pull-room"), fill = pull.querySelector(".fill"), label = pull.querySelector("span");
-  const reach = () => Math.min(innerHeight * 0.32, 260);   // how far the band can ever stretch
-  const band = x => (1 - 1 / (x / reach() + 1)) * reach();   // the rubber band: 1:1 at first, ever stiffer
-  const mark = () => reach() * 0.5;
+  const body = document.body, room = document.querySelector(".pull-room"), pull = room.querySelector(".pull"), ring = pull.querySelector("svg"), fill = pull.querySelector(".fill"), label = pull.querySelector("span");
+  const reach = () => Math.min(innerHeight * 0.42, 360);   // how far the band can ever stretch
+  const band = x => (1 - 1 / (x * 0.7 / reach() + 1)) * reach();   // the rubber band: it gives less and less the further it goes
+  const mark = () => reach() * 0.4;
   const atEnd = () => scrollY >= document.documentElement.scrollHeight - innerHeight - 2;
   let raw = 0, d = 0, v = 0, pulling = false, armed = false, spring = 0, glide = 0, idle = 0;
 
-  function draw() {
-    const p = Math.min(1, d / mark());
-    body.style.transform = d > 0.1 ? `translateY(${-d}px)` : "";
-    room.style.height = `${d}px`;   // fills the gap, so lifting the page never shortens it and pulls the scroll back
-    pull.style.opacity = Math.min(1, Math.max(0, (d - 30) / 50));
-    fill.style.strokeDashoffset = 88 * (1 - p);
-    if (pulling && (p >= 1) !== armed) { armed = p >= 1; pull.classList.toggle("armed", armed); label.textContent = armed ? "let go" : "back to top"; }
-  }
-  function stretch(x) {
+  const paint = () => {
+    const t = Math.max(0, d) / mark(), lift = Math.max(0, d);
+    if (Math.abs(d) > 0.1) {
+      // the page lifts, and sinks back a little as the tension builds, round the middle of the screen
+      body.style.transformOrigin = `50% ${scrollY + innerHeight / 2}px`;
+      body.style.transform = `translateY(${-d}px) scale(${1 - 0.04 * Math.min(1.3, t)})`;
+    } else body.style.transform = body.style.transformOrigin = "";
+    room.style.height = `${lift}px`;   // fills the gap, so lifting the page never shortens it and pulls the scroll back
+    room.style.setProperty("--t", Math.min(1.3, t).toFixed(3));
+    pull.style.opacity = Math.min(1, Math.max(0, (lift - 30) / 50));
+    fill.style.strokeDashoffset = 88 * (1 - Math.min(1, t));
+    if (pulling && (t >= 1) !== armed) {
+      armed = t >= 1; pull.classList.toggle("armed", armed); label.textContent = armed ? "let go" : "back to top";
+      if (armed) ring.animate([{ transform: "scale(1)" }, { transform: "scale(1.16)" }, { transform: "scale(1)" }], { duration: 320, easing: "cubic-bezier(.2, .8, .2, 1)" });
+    }
+  };
+  const stretch = x => {
     cancelAnimationFrame(spring); cancelAnimationFrame(glide);
-    pulling = true; v = 0; raw = Math.max(0, x); d = band(raw); draw();
-  }
-  function letGo() {
-    if (!pulling) return;
-    pulling = false; const go = armed; armed = false;
-    // back to rest on a critically damped spring: quick, no wobble
-    let t0 = performance.now();
-    const k = 240, c = 2 * Math.sqrt(k);
-    const step = now => {
-      const dt = Math.min(0.032, (now - t0) / 1000); t0 = now;
-      v += (-k * d - c * v) * dt; d = Math.max(0, d + v * dt); draw();
-      if (d > 0.1 || Math.abs(v) > 1) spring = requestAnimationFrame(step);
-      else { d = v = raw = 0; draw(); pull.classList.remove("armed"); label.textContent = "back to top"; }
-    };
-    spring = requestAnimationFrame(step);
-    if (go) toTop();
-  }
-  function toTop() {   // fast off the mark, easing in to land: like the band letting go
+    pulling = true; v = 0; raw = Math.max(0, x); d = band(raw); paint();
+  };
+  const toTop = () => {   // fast off the mark, easing in to land: like the band letting go
     const from = scrollY, start = performance.now(), ms = Math.min(1400, 700 + from * 0.06);
     const ease = t => 1 - Math.pow(1 - t, 4);
     const step = now => {
@@ -515,7 +511,22 @@ pp.addEventListener("click", () => { held = !held; ppShow(); });
       if (t < 1) glide = requestAnimationFrame(step);
     };
     glide = requestAnimationFrame(step);
-  }
+  };
+  const letGo = () => {
+    if (!pulling) return;
+    pulling = false; const go = armed; armed = false;
+    // back on a stiff spring: let go past the mark it snaps, a touch past rest; short of it it eases home
+    let t0 = performance.now();
+    const k = go ? 420 : 260, c = 2 * Math.sqrt(k) * (go ? 0.62 : 1);
+    const step = now => {
+      const dt = Math.min(0.032, (now - t0) / 1000); t0 = now;
+      v += (-k * d - c * v) * dt; d += v * dt; paint();
+      if (Math.abs(d) > 0.1 || Math.abs(v) > 1) spring = requestAnimationFrame(step);
+      else { d = v = raw = 0; paint(); pull.classList.remove("armed"); label.textContent = "back to top"; }
+    };
+    spring = requestAnimationFrame(step);
+    if (go) toTop();
+  };
   const stop = () => cancelAnimationFrame(glide);   // a hand on the page takes it back
 
   // a wheel or trackpad: only a fresh gesture that starts at the end pulls, never the momentum of one that ran into it
