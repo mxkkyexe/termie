@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>termie</title>
-<meta name="description" content="Your computer's terminal on your iPhone, over Tailscale: every tmux session, and the coding agents running in them.">
+<meta name="description" content="Your computer's terminal on your iPhone, over Tailscale: every tmux session and the coding agents running in it.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="termie">
-<meta property="og:title" content="termie: your terminal, pocket-sized">
-<meta property="og:description" content="Your computer's terminal on your iPhone, over Tailscale: every tmux session, and the coding agents running in them.">
+<meta property="og:title" content="termie: your computer's terminal on your iphone">
+<meta property="og:description" content="Your computer's terminal on your iPhone, over Tailscale: every tmux session and the coding agents running in it.">
 <meta property="og:url" content="https://mxkkyexe.github.io/termie/">
 <meta property="og:image" content="https://mxkkyexe.github.io/termie/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -83,7 +83,7 @@
   /* ---- the tour: one stage held on screen while the page scrolls under it ---- */
   .down { margin-top: 32px; color: var(--fg3); font-size: 13px; text-decoration: none; padding: 12px 4px; transition: color 160ms ease; }
   .down:hover { color: var(--fg); }
-  #tour { position: relative; height: calc(100svh * 13); }   /* 1 screen settling, 1.1 a chapter, 1 held at the end */
+  #tour { position: relative; height: calc(100svh * 7.5); }   /* 1 screen settling, 1.1 a chapter (5), 1 held at the end */
   .stage { position: sticky; top: 0; height: 100svh; overflow: clip; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .copy { position: relative; align-self: center; justify-self: end; width: min(420px, 100% - 48px); height: 250px; margin-right: 32px; z-index: 2; }
   .ch { margin-bottom: 32px; }
@@ -154,8 +154,8 @@
 <main>
   <h1 class="sr">termie: your computer's terminal on your iphone</h1>
   <canvas id="cube" role="img" aria-label="The Termie cube. Drag to spin it."></canvas>
-  <p class="lede">your terminal, pocket-sized.</p>
-  <p class="sub">every tmux session on your computer, on your iphone over tailscale. with claude code, codex and opencode as chats.</p>
+  <p class="lede">your computer's terminal on your iphone.</p>
+  <p class="sub">every tmux session reaches your phone over tailscale, and claude code, codex and opencode read as chats.</p>
   <div class="tabs" role="group" aria-label="Your computer" data-os="unix">
     <span class="thumb" aria-hidden="true"></span>
     <button type="button" data-os="unix" aria-pressed="true">mac · linux</button>
@@ -184,43 +184,28 @@
 <section id="tour" aria-label="what termie does">
   <div class="stage">
     <div class="copy">
-      <article class="ch" data-i="0"><p class="no">01 / 10</p><h2>scan once, then it just connects.</h2><p>run one command on your computer and scan the code it prints. the phone gets a key of its own, so there's no password to type.</p></article>
-      <article class="ch" data-i="1"><p class="no">02 / 10</p><h2>every tmux session, and what its agent is doing.</h2><p>see at a glance which session has an agent working and which one is waiting for your answer. switch computers from the same list.</p></article>
-      <article class="ch" data-i="2"><p class="no">03 / 10</p><h2>a real terminal, with the keys a phone forgot.</h2><p>ctrl, esc, tab and alt sit above the keyboard. hold ctrl for tmux and shell shortcuts, and steer with the arrow pad.</p></article>
-      <article class="ch" data-i="3"><p class="no">04 / 10</p><h2>talk to your coding agent like a chat.</h2><p>run claude, codex or opencode in a pane and read it as a conversation: every step, every diff, and its questions answered with a tap.</p></article>
-      <article class="ch" data-i="4"><p class="no">05 / 10</p><h2>know what's left before the limit.</h2><p>a ring for each agent's plan sits on the home screen, the most used outermost, and turns red as it nears the limit. tap it for the five-hour and weekly bars, with where an even pace would be.</p></article>
-      <article class="ch" data-i="5"><p class="no">06 / 10</p><h2>swipe between panes.</h2><p>panes wrap around, so a swipe never hits a wall, and the counter points to any agent waiting on you. tap it to see every pane or add one.</p></article>
-      <article class="ch" data-i="6"><p class="no">07 / 10</p><h2>the files behind the prompt.</h2><p>browse the folder you're in, copy and paste, show hidden files and read one without leaving the session.</p></article>
-      <article class="ch" data-i="7"><p class="no">08 / 10</p><h2>twelve themes, three fonts.</h2><p>make the terminal yours with a palette and a font. jetbrains mono, monocraft and openmono come built in.</p></article>
-      <article class="ch" data-i="8"><p class="no">09 / 10</p><h2>your key, sealed.</h2><p>turn the lock on and the key to your computer stays sealed until biometrics open it.</p></article>
-      <article class="ch" data-i="9"><p class="no">10 / 10</p><h2>signal drops. your session doesn't.</h2><p>lose signal and termie reconnects by itself as soon as it can. tmux kept everything running, so you pick up where you left off.</p></article>
+      <article class="ch" data-i="0"><p class="no">01 / 05</p><h2>see which agent is waiting for you.</h2><p>home lists every tmux session on your computer and shows whether its agent is working or waiting for your answer. switch computers from the same list.</p></article>
+      <article class="ch" data-i="1"><p class="no">02 / 05</p><h2>read your coding agent as a conversation.</h2><p>run claude code, codex or opencode in a pane and follow it as a chat. each step and each diff gets its own card, and you answer its questions with a tap.</p></article>
+      <article class="ch" data-i="2"><p class="no">03 / 05</p><h2>know how much of your plan is left.</h2><p>a ring for each agent sits on the home screen and turns red near the limit. tap it for the five-hour and weekly bars and where an even pace would be now.</p></article>
+      <article class="ch" data-i="3"><p class="no">04 / 05</p><h2>browse the folder your session is in.</h2><p>copy and paste files, show hidden ones and open a file to read it without leaving the session.</p></article>
+      <article class="ch" data-i="4"><p class="no">05 / 05</p><h2>pick up where you left off after losing signal.</h2><p>termie reconnects by itself as soon as it can. tmux kept everything running on your computer while you were away.</p></article>
     </div>
     <div class="dev">
       <div class="pin"><div class="zoom"><div class="frame">
-          <video muted playsinline loop preload="none" data-poster="media/pair.jpg?v=3" data-src="media/pair.mp4?v=3" data-zoom='[{"at":9.43,"x":197,"y":464,"k":1.6},{"at":11.68},{"at":17.19,"x":196,"y":314,"k":2.2},{"at":19.79}]' aria-label="termie: pair"></video>
           <video muted playsinline loop preload="none" data-poster="media/sessions.jpg?v=3" data-src="media/sessions.mp4?v=3" data-zoom='[{"at":0.3,"x":197,"y":428,"k":1.6},{"at":2.6}]' aria-label="termie: sessions"></video>
-          <video muted playsinline loop preload="none" data-poster="media/terminal.jpg?v=3" data-src="media/terminal.mp4?v=3" data-zoom='[{"at":5.19,"x":197,"y":428,"k":1.7},{"at":8.28}]' aria-label="termie: terminal"></video>
           <video muted playsinline loop preload="none" data-poster="media/chat.jpg?v=3" data-src="media/chat.mp4?v=3" data-zoom='[{"at":14.84,"x":206,"y":327,"k":1.8},{"at":17.24},{"at":18.35,"x":197,"y":279,"k":1.6},{"at":22.26}]' aria-label="termie: chat"></video>
           <video muted playsinline loop preload="none" data-poster="media/usage.jpg?v=3" data-src="media/usage.mp4?v=3" data-zoom='[{"at":0.3,"x":205,"y":75,"k":2.4},{"at":2.4},{"at":6.4,"x":197,"y":520,"k":1.5},{"at":9.2}]' aria-label="termie: usage limits"></video>
-          <video muted playsinline loop preload="none" data-poster="media/panes.jpg?v=3" data-src="media/panes.mp4?v=3" data-zoom='[{"at":0.6,"x":360,"y":76,"k":2.4},{"at":3.82}]' aria-label="termie: panes"></video>
           <video muted playsinline loop preload="none" data-poster="media/files.jpg?v=3" data-src="media/files.mp4?v=3" data-zoom='[{"at":6.9,"x":197,"y":453,"k":1.6},{"at":8.62}]' aria-label="termie: files"></video>
-          <video muted playsinline loop preload="none" data-poster="media/themes.jpg?v=3" data-src="media/themes.mp4?v=3" data-zoom='[]' aria-label="termie: themes"></video>
-          <video muted playsinline loop preload="none" data-poster="media/lock.jpg?v=3" data-src="media/lock.mp4?v=3" data-zoom='[{"at":0.2,"x":196,"y":354,"k":2},{"at":7.38}]' aria-label="termie: lock"></video>
           <video muted playsinline loop preload="none" data-poster="media/reconnect.jpg?v=3" data-src="media/reconnect.mp4?v=3" data-zoom='[{"at":1.5,"x":196,"y":403,"k":2.2},{"at":7.3}]' aria-label="termie: reconnect"></video>
       </div></div></div>
     </div>
     <button type="button" class="pp" aria-pressed="false" aria-label="Pause"></button>
     <nav class="chapters" aria-label="chapters">
-      <button type="button" data-i="0">pair</button>
-      <button type="button" data-i="1">sessions</button>
-      <button type="button" data-i="2">terminal</button>
-      <button type="button" data-i="3">chat</button>
-      <button type="button" data-i="4">usage</button>
-      <button type="button" data-i="5">panes</button>
-      <button type="button" data-i="6">files</button>
-      <button type="button" data-i="7">themes</button>
-      <button type="button" data-i="8">lock</button>
-      <button type="button" data-i="9">reconnect</button>
+      <button type="button" data-i="0">sessions</button>
+      <button type="button" data-i="1">chat</button>
+      <button type="button" data-i="2">usage</button>
+      <button type="button" data-i="3">files</button>
+      <button type="button" data-i="4">reconnect</button>
     </nav>
   </div>
 </section>
