@@ -4,9 +4,12 @@
   termie [pair] [--port N]   show a one-time QR code (10 minutes, one phone)
   termie devices             list paired phones
   termie revoke NAME         unpair a phone
-  termie install             copy this script to ~/.local/bin/termie
+  termie install             copy this script to ~/.local/bin/termie (and keep Claude Code's usage limits for the app)
+  termie usage               the usage limits the app shows, as JSON
+  termie statusline off      stop keeping Claude Code's limits; your own status line goes back as it was
   termie claim TOKEN         (run by sshd for the phone during pairing; not for people)
   termie gateway [SESSION]   (run by the app over SSH while it's connected; not for people)
+  termie statusline          (run by Claude Code as its status line; not for people)
 
 Python 3 standard library only, plus the qrencode binary. Nothing listens on the network:
 the phone reaches this computer through its ordinary SSH server on the tailnet.
@@ -460,6 +463,95 @@ def gateway(session=None):
     wire.send({'t': 'bye'})
     return 0
 
+# ---------- usage limits: what the phone's rings show ----------
+# Claude: Claude Code hands its status line script the plan's limits (rate_limits) every time it redraws it. termie sits
+# in as that script, keeps the numbers, and runs the user's own status line after, so what they see doesn't change.
+# Codex: its session logs carry the same numbers. Nothing here calls any service or reads any login.
+CLAUDE_SETTINGS = HOME / '.claude' / 'settings.json'
+USAGE = STATE / 'usage-claude.json'
+THEIRS = STATE / 'claude-statusline.json'   # the user's own status line, run after ours
+
+def ours(cmd): return isinstance(cmd, str) and cmd.strip().endswith('termie statusline')
+
+def statusline():
+    raw = sys.stdin.buffer.read()
+    try:
+        limits = json.loads(raw or b'{}').get('rate_limits') or {}
+        keep = {k: {'used': float(v['used_percentage']), 'resets': int(v['resets_at'])}
+                for k, v in limits.items() if k in ('five_hour', 'seven_day') and isinstance(v, dict)
+                and isinstance(v.get('used_percentage'), (int, float)) and isinstance(v.get('resets_at'), (int, float))}
+        if keep:
+            STATE.mkdir(parents=True, exist_ok=True)
+            tmp = USAGE.with_suffix('.tmp'); tmp.write_text(json.dumps(dict(keep, at=int(time.time())))); tmp.replace(USAGE)
+    except (ValueError, AttributeError, KeyError, TypeError, OSError):
+        pass   # a status line must never fail: the user's own still runs below
+    try: cmd = json.loads(THEIRS.read_text()).get('command')
+    except (OSError, ValueError, AttributeError): cmd = None
+    if isinstance(cmd, str) and cmd and not ours(cmd):
+        try:
+            r = subprocess.run(['/bin/sh', '-c', cmd], input=raw, capture_output=True, timeout=10)
+            sys.stdout.buffer.write(r.stdout)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return 0
+
+def hook_claude(on=True):
+    """Puts termie in as Claude Code's status line (the user's own kept, and run after it), or puts theirs back."""
+    if not CLAUDE_SETTINGS.parent.is_dir(): return False
+    try: settings = json.loads(CLAUDE_SETTINGS.read_text()) if CLAUDE_SETTINGS.exists() else {}
+    except ValueError: return False   # never rewrite a file we can't read
+    if not isinstance(settings, dict): return False
+    line = settings.get('statusLine') if isinstance(settings.get('statusLine'), dict) else None
+    if on:
+        if line and ours(line.get('command')): return True
+        STATE.mkdir(parents=True, exist_ok=True)
+        if CLAUDE_SETTINGS.exists() and not (STATE / 'claude-settings.bak').exists():
+            shutil.copyfile(CLAUDE_SETTINGS, STATE / 'claude-settings.bak')   # the first time only: the file as the user had it
+        THEIRS.write_text(json.dumps(line or {}))
+        settings['statusLine'] = dict(line or {}, type='command', command=f'{shlex.quote(str(INSTALLED))} statusline')
+    else:
+        if not (line and ours(line.get('command'))): return True
+        try: theirs = json.loads(THEIRS.read_text())
+        except (OSError, ValueError): theirs = {}
+        if theirs: settings['statusLine'] = theirs
+        else: settings.pop('statusLine', None)
+        THEIRS.unlink(missing_ok=True)
+    tmp = CLAUDE_SETTINGS.with_suffix('.termie.tmp'); tmp.write_text(json.dumps(settings, indent=2) + '\n'); tmp.replace(CLAUDE_SETTINGS)
+    return True
+
+def codex_limits():
+    """The newest rate_limits in Codex's session logs of the last week, as {'five_hour'|'seven_day': {used, resets}}."""
+    root = HOME / '.codex' / 'sessions'
+    if not root.is_dir(): return None
+    week = time.time() - 7 * 86400
+    logs = sorted((p for p in root.rglob('rollout-*.jsonl') if p.stat().st_mtime > week), key=lambda p: p.stat().st_mtime, reverse=True)
+    for log in logs[:5]:
+        with open(log, 'rb') as f:
+            f.seek(max(0, f.seek(0, 2) - 512 * 1024))   # the tail is enough: the numbers come with every turn
+            lines = f.read().split(b'\n')
+        for line in reversed(lines):
+            if b'"rate_limits"' not in line: continue
+            try: limits = json.loads(line)['payload']['rate_limits']
+            except (ValueError, KeyError, TypeError): continue
+            if not isinstance(limits, dict): continue
+            at, out = int(log.stat().st_mtime), {}
+            for w in (limits.get('primary'), limits.get('secondary')):
+                if not isinstance(w, dict) or not isinstance(w.get('used_percent'), (int, float)): continue
+                mins = w.get('window_minutes') or 0
+                resets = w.get('resets_at') or (at + int(w['resets_in_seconds']) if isinstance(w.get('resets_in_seconds'), (int, float)) else 0)
+                key = 'five_hour' if mins and mins <= 600 else 'seven_day'
+                out[key] = {'used': float(w['used_percent']), 'resets': int(resets)}
+            if out: return dict(out, at=at)
+    return None
+
+def usage():
+    try: claude = json.loads(USAGE.read_text())
+    except (OSError, ValueError): claude = None
+    try: codex = codex_limits()
+    except OSError: codex = None
+    print(json.dumps({'claude': claude, 'codex': codex, 'hooked': bool(claude) or THEIRS.exists(), 'now': int(time.time())}))
+    return 0
+
 # ---------- commands ----------
 def install(quiet=False):
     INSTALLED.parent.mkdir(parents=True, exist_ok=True)
@@ -476,6 +568,7 @@ def install(quiet=False):
         if me != INSTALLED.resolve() and (not INSTALLED.exists() or INSTALLED.read_bytes() != me.read_bytes()):
             shutil.copyfile(me, INSTALLED)
             INSTALLED.chmod(0o755)
+    hook_claude()   # the app's usage rings: Claude Code hands its limits to the status line
     if not quiet:
         print(f'installed: {INSTALLED}')
         if str(INSTALLED.parent) not in os.environ.get('PATH', '').split(':'):
@@ -601,6 +694,9 @@ def main(argv):
         if cmd == 'revoke' and len(rest) == 1: return revoke(rest[0])
         if cmd == 'install' and not rest: return install() or 0
         if cmd == 'gateway' and len(rest) <= 1: return gateway(rest[0] if rest else None)
+        if cmd == 'usage' and not rest: return usage()
+        if cmd == 'statusline' and not rest: return statusline()
+        if cmd == 'statusline' and rest == ['off']: return 0 if hook_claude(False) else 1
         print(__doc__.strip()); return 0 if cmd in ('help', '-h', '--help') else 2
     except Fail as e:
         print(f'\n  {paint("31", "×")} {e}', file=sys.stderr)
