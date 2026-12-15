@@ -81,9 +81,8 @@
     .can-share #share { display: block; }
   }
   /* ---- the tour: one stage held on screen while the page scrolls under it ---- */
-  .down { margin-top: 32px; color: var(--fg3); font-size: 13px; text-decoration: none; padding: 12px 4px; transition: color 160ms ease; }
-  .down:hover { color: var(--fg); }
-  #tour { position: relative; height: calc(100svh * 7.5); }   /* 1 screen settling, 1.1 a chapter (5), 1 held at the end */
+  .down { margin: 32px 0 0; color: var(--fg3); font-size: 13px; padding: 12px 4px; }
+  #tour { position: relative; height: calc(100svh * 7); }   /* half a screen settling, 1.1 a chapter (5), 1 held at the end */
   .stage { position: sticky; top: 0; height: 100svh; overflow: clip; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .copy { position: relative; align-self: center; justify-self: end; width: min(420px, 100% - 48px); height: 250px; margin-right: 32px; z-index: 2; }
   .ch { margin-bottom: 32px; }
@@ -178,7 +177,7 @@
       <li id="wsl" hidden><p>wsl, with tailscale and ssh inside it</p></li>
     </ul>
   </section>
-  <a class="down" href="#tour">see how it works ↓</a>
+  <p class="down">scroll to see how it works ↓</p>
 </main>
 </div>
 <section id="tour" aria-label="what termie does">
@@ -413,7 +412,7 @@ btn.addEventListener("click", async () => {
 const tour = document.getElementById("tour"), stage = tour.querySelector(".stage"), dev = tour.querySelector(".dev"), pin = tour.querySelector(".pin"),
       zoom = tour.querySelector(".zoom"), screen = tour.querySelector(".frame"), pp = tour.querySelector(".pp"),
       chs = [...tour.querySelectorAll(".ch")], vids = [...tour.querySelectorAll("video")], dots = [...tour.querySelectorAll(".chapters button")];
-const INTRO = 1, PER = 1.1;   // in screens of scrolling, as #tour's height counts them
+const INTRO = 0.5, PER = 1.1;   // in screens of scrolling, as #tour's height counts them
 const smooth = x => x * x * (3 - 2 * x);
 let at = -1, held = still.matches, zoomed = "";   // reduced motion: nothing plays until asked
 const ICONS = { pause: '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1" width="3" height="10"/><rect x="7" y="1" width="3" height="10"/></svg>',
