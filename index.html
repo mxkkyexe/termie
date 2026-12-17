@@ -196,7 +196,7 @@ applyTheme(THEMES.find(t => t.id === localStorage.getItem("theme")) || THEMES[0]
   .sw { display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 7px; background: var(--b); border: 1px solid var(--l); }
   .sw i { font-style: normal; font-weight: 700; font-size: 11px; color: var(--f); margin-right: 3px; line-height: 1; }
   .sw b { width: 6px; height: 12px; }
-  .menu { position: absolute; top: calc(100% + 4px); right: 0; display: grid; grid-template-columns: repeat(3, auto); gap: 6px; padding: 10px;
+  .menu { position: absolute; top: calc(100% + 4px); right: 0; display: grid; gap: 6px; padding: 10px; max-height: calc(100svh - var(--head) - env(safe-area-inset-top) - 16px); overflow-y: auto; overscroll-behavior: contain;
           background: var(--bg); border: 1px solid var(--line); transform-origin: top right;
           transition: opacity 160ms ease, transform 200ms cubic-bezier(0.23, 1, 0.32, 1), visibility 0s 200ms; }
   .menu:not(.open) { opacity: 0; transform: scale(0.96) translateY(-4px); visibility: hidden; pointer-events: none; }
@@ -494,8 +494,8 @@ requestAnimationFrame(frame);
 
   document.addEventListener("pointerdown", e => { if (!e.target.closest(".themes")) open(false); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && menu.classList.contains("open")) { open(false); btn.focus(); } });
-  menu.addEventListener("keydown", e => {   // arrows move through the grid of chips
-    const i = items.indexOf(document.activeElement), d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[e.key];
+  menu.addEventListener("keydown", e => {   // arrows move up and down the list of chips
+    const i = items.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (i < 0 || !d) return;
     e.preventDefault(); items[(i + d + items.length) % items.length].focus();
   });
