@@ -48,7 +48,7 @@ applyTheme(THEMES.find(t => t.id === localStorage.getItem("theme")) || THEMES[0]
   :root { --head: 56px; --bg: #000; --fg: #f2f2f2; --fg2: #a6a6a6; --fg3: #808080; --line: #3a3a3a; --mint: #5fb88f; color-scheme: dark; }
   * { box-sizing: border-box; margin: 0; }
   html { background: var(--bg); scroll-behavior: smooth; scroll-padding-top: calc(var(--head) + env(safe-area-inset-top)); }
-  body { color: var(--fg); font: 15px/1.5 "JetBrains Mono", ui-monospace, Menlo, monospace; -webkit-font-smoothing: antialiased; }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.5 "JetBrains Mono", ui-monospace, Menlo, monospace; -webkit-font-smoothing: antialiased; }
   .hero { min-height: 100svh; display: grid; place-items: center; padding: calc(var(--head) + env(safe-area-inset-top) + 24px) 16px 24px; }
   main { width: 100%; max-width: 560px; display: flex; flex-direction: column; align-items: center; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -177,10 +177,11 @@ applyTheme(THEMES.find(t => t.id === localStorage.getItem("theme")) || THEMES[0]
   .pull.armed .arrow { transform: translateY(-2px); }
   .floor { position: fixed; inset: auto 0 0; height: max(2px, env(safe-area-inset-bottom)); background: var(--bg); pointer-events: none; z-index: 1; }
   /* ---- the header: the cube and the name on the left, the theme on the right; it stays as the page scrolls ---- */
+  /* the header is solid: iOS Safari tints the status bar from a fixed header's background, and a see-through one comes out a lighter shade */
   .bar { position: fixed; inset: 0 0 auto; z-index: 10; height: calc(var(--head) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
-         display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid transparent;
-         transition: background-color 240ms ease, border-color 240ms ease, -webkit-backdrop-filter 240ms ease, backdrop-filter 240ms ease; }
-  .bar.scrolled { background: color-mix(in srgb, var(--bg) 82%, transparent); border-color: var(--line); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+         display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid transparent; background: var(--bg);
+         transition: border-color 240ms ease; }
+  .bar.scrolled { border-color: var(--line); }
   .brand { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--fg); text-decoration: none; font-weight: 700; font-size: 16px; }
   #mark { width: 26px; height: 26px; }
   .themes { position: relative; }
