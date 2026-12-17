@@ -196,27 +196,23 @@ applyTheme(THEMES.find(t => t.id === localStorage.getItem("theme")) || THEMES[0]
   .sw { display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 7px; background: var(--b); border: 1px solid var(--l); }
   .sw i { font-style: normal; font-weight: 700; font-size: 11px; color: var(--f); margin-right: 3px; line-height: 1; }
   .sw b { width: 6px; height: 12px; }
-  .menu { position: absolute; top: calc(100% + 4px); right: 0; display: grid; gap: 6px; padding: 10px; max-height: calc(100svh - var(--head) - env(safe-area-inset-top) - 16px); overflow-y: auto; overscroll-behavior: contain;
-          background: var(--bg); border: 1px solid var(--line); transform-origin: top right;
-          transition: opacity 160ms ease, transform 200ms cubic-bezier(0.23, 1, 0.32, 1), visibility 0s 200ms; }
-  .menu:not(.open) { opacity: 0; transform: scale(0.96) translateY(-4px); visibility: hidden; pointer-events: none; }
-  .menu.open { transition-delay: 0s; }
-  .menu button { border: 1px solid transparent; padding: 3px; display: grid; place-items: center; }
-  .menu button:hover { border-color: var(--line); }
-  .menu button[aria-pressed="true"] { border-color: var(--fg); }
-  @media (prefers-reduced-motion: reduce) { .bar, .menu, .arw { transition: none; } }
+  /* the theme's name pops up in the middle of the header as it changes, then fades */
+  .name { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + var(--head) / 2); color: var(--fg2); font-size: 13px; pointer-events: none; white-space: nowrap;
+          opacity: 0; transform: translate(-50%, -50%) scale(0.96); transition: opacity 500ms ease, transform 500ms ease; }
+  .name.on { opacity: 1; transform: translate(-50%, -50%); transition-duration: 160ms, 220ms; }
+  @media (prefers-reduced-motion: reduce) { .bar, .name, .arw { transition: none; } }
   /* the switch opens the new theme as a circle from where you tapped, as the app does */
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 </style>
 </head>
 <body>
 <header class="bar">
+  <span class="name" aria-live="polite"></span>
   <a class="brand" href="#top" aria-label="termie, back to the top"><canvas id="mark" aria-hidden="true"></canvas><span>termie.</span></a>
   <div class="themes">
     <span class="arw l" aria-hidden="true">‹</span>
-    <button type="button" id="theme" aria-haspopup="true" aria-expanded="false" aria-controls="themes"></button>
+    <button type="button" id="theme"></button>
     <span class="arw r" aria-hidden="true">›</span>
-    <div class="menu" id="themes" aria-label="themes"></div>
   </div>
 </header>
 <div class="hero" id="top">
@@ -421,18 +417,17 @@ function draw(m, canvas, ctx) {
 }
 requestAnimationFrame(frame);
 
-// ---- the header: solid once the page moves under it. The theme chip: tap it for every theme; swipe it (or ←/→ on it)
-// for the next or the one before. Either way the new theme opens over the page as a circle from the chip, as in the app ----
+// ---- the header: solid once the page moves under it. The theme chip: tap it (or swipe left, or → on it) for the next theme, swipe right (or ←)
+// for the one before; the name shows mid-header a moment. Either way the new theme opens over the page as a circle from the chip, as in the app ----
 {
-  const bar = document.querySelector(".bar"), box = document.querySelector(".themes"), btn = document.getElementById("theme"), menu = document.getElementById("themes");
+  const bar = document.querySelector(".bar"), box = document.querySelector(".themes"), btn = document.getElementById("theme"), name = bar.querySelector(".name");
   const onScroll = () => bar.classList.toggle("scrolled", scrollY > 4);
   addEventListener("scroll", onScroll, { passive: true }); onScroll();
   const chip = t => `<span class="sw" style="--b:${t.bg};--f:${t.fg};--l:${t.line}" aria-hidden="true"><i>$_</i><b style="background:${t.cube}"></b><b style="background:${t.accent}"></b><b style="background:${t.red}"></b></span>`;
-  const label = () => { btn.innerHTML = chip(theme); btn.setAttribute("aria-label", `Theme: ${theme.id}. Change theme; swipe for the next one`); };
-  menu.innerHTML = THEMES.map((t, i) => `<button type="button" data-i="${i}" title="${t.id}" aria-label="${t.id} theme">${chip(t)}</button>`).join("");
-  const items = [...menu.querySelectorAll("button")];
-  const mark = () => items.forEach((b, i) => b.setAttribute("aria-pressed", String(THEMES[i] === theme)));
-  label(); mark();
+  const label = () => { btn.innerHTML = chip(theme); btn.setAttribute("aria-label", `Theme: ${theme.id}. Tap or swipe for the next one`); };
+  label();
+  let nameOff;
+  function say() { name.textContent = theme.id; name.classList.add("on"); clearTimeout(nameOff); nameOff = setTimeout(() => name.classList.remove("on"), 1200); }
 
   let hintOff;
   function hint(ms = 1400) { box.classList.add("hint"); clearTimeout(hintOff); hintOff = setTimeout(() => box.classList.remove("hint"), ms); }
@@ -445,7 +440,7 @@ requestAnimationFrame(frame);
     want = t;
     localStorage.setItem("theme", t.id);
     const swap = () => {   // applies whatever is wanted when it runs: a transition cut short by the next swipe can run its update late
-      applyTheme(want); label(); mark();
+      applyTheme(want); label(); say();
       // the chip itself slides in from the side it was swiped toward
       if (dir && !still.matches) btn.firstChild.animate([{ transform: `translateX(${dir * 18}px)`, opacity: 0 }, { transform: "none", opacity: 1 }],
                                                        { duration: 320, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
@@ -461,11 +456,7 @@ requestAnimationFrame(frame);
   }
   const step = d => { const i = THEMES.indexOf(want), n = THEMES.length; hint(); setTheme(THEMES[(i + d + n) % n], btn, d); };
 
-  function open(on) {
-    menu.classList.toggle("open", on); btn.setAttribute("aria-expanded", String(on));
-    if (on) (items.find(b => b.getAttribute("aria-pressed") === "true") || items[0]).focus({ preventScroll: true });
-  }
-  // a swipe follows the finger a little, then picks the next (left) or the one before (right); a tap opens the menu.
+  // a swipe follows the finger a little, then picks the next (left) or the one before (right); a tap is the next.
   // Heard on the whole page, by where it starts: while a circle opens, the page, not the chip, gets the touch, and the
   // browser cancels the pointer as a pan; the touch's own end still comes, so a cancelled swipe finishes from that.
   let down = null, swiped = false;
@@ -474,7 +465,7 @@ requestAnimationFrame(frame);
   document.addEventListener("pointermove", e => {
     if (!down || e.pointerId !== down.id) return;
     const dx = e.clientX - down.x;
-    if (!swiped && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - down.y)) { swiped = true; e.target.setPointerCapture?.(e.pointerId); box.classList.add("hint"); clearTimeout(hintOff); open(false); }
+    if (!swiped && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - down.y)) { swiped = true; e.target.setPointerCapture?.(e.pointerId); box.classList.add("hint"); clearTimeout(hintOff); }
     if (swiped) btn.firstChild.style.transform = `translateX(${Math.sign(dx) * Math.min(14, Math.abs(dx) * 0.35)}px)`;
   });
   function lift(dx, done) {
@@ -489,20 +480,9 @@ requestAnimationFrame(frame);
   document.addEventListener("pointercancel", e => { if (down && e.pointerId === down.id && e.pointerType !== "touch") lift(0, false); }, true);
   document.addEventListener("touchend", e => { if (down) lift(e.changedTouches[0].clientX - down.x, true); }, true);   // after a cancel
   document.addEventListener("touchcancel", () => { if (down) lift(0, false); }, true);
-  btn.addEventListener("click", e => { if (swiped) { swiped = false; return; } open(!menu.classList.contains("open")); });
-  btn.addEventListener("keydown", e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); open(false); step(e.key === "ArrowRight" ? 1 : -1); } });
+  btn.addEventListener("click", e => { if (swiped) { swiped = false; return; } step(1); });
+  btn.addEventListener("keydown", e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); step(e.key === "ArrowRight" ? 1 : -1); } });
 
-  document.addEventListener("pointerdown", e => { if (!e.target.closest(".themes")) open(false); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && menu.classList.contains("open")) { open(false); btn.focus(); } });
-  menu.addEventListener("keydown", e => {   // arrows move up and down the list of chips
-    const i = items.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (i < 0 || !d) return;
-    e.preventDefault(); items[(i + d + items.length) % items.length].focus();
-  });
-  menu.addEventListener("click", e => {
-    const b = e.target.closest("button"); if (!b) return;
-    open(false); btn.focus({ preventScroll: true }); setTheme(THEMES[+b.dataset.i], b);
-  });
 }
 
 // ---- the command: one per kind of computer; Windows runs the same installer inside WSL ----
